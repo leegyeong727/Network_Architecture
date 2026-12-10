@@ -1,9 +1,9 @@
 'use strict';
-/* 스마트 캠퍼스 IoT 대시보드 — 같은 origin 의 /api/v1 만 쓴다 (브로커에 직접 붙지 않는다).
+/* Smart Campus 대시보드 — 같은 origin 의 /api/v1 만 쓴다 (브로커에 직접 붙지 않는다).
  *  - 로그인 → JWT 를 sessionStorage 에 둔다 (탭을 닫으면 사라짐)
  *  - REST 는 Authorization: Bearer, SSE(EventSource)는 헤더를 못 붙이므로 ?token= 으로 인증
  *  - 값이 많이 와도 버티도록: 이벤트는 상태만 바꾸고(dirty 표시), 화면은 0.25초마다 바뀐 부분만 다시 그린다
- *  - 서버에서 온 문자열은 textContent 로만 넣는다 (innerHTML 금지 → XSS 방지)
+ *  - 서버에서 온 문자열은 textContent 로만 넣는다 (innerHTML 은 이 파일 안의 고정 아이콘에만 사용 → XSS 방지)
  */
 const API = '/api/v1';
 const $ = (id) => document.getElementById(id);
@@ -24,9 +24,29 @@ const S = {
   busy: new Set(),      // 명령 처리 중인 vent
 };
 
-const TYPE_LABEL = { env: '온·습도', co2: 'CO₂', occupancy: '재실 인원', door: '출입문', power: '전력', imu: 'IMU(낙상)', vent: '환기장치' };
+// 종류별 이름 · 색 · 아이콘 (아이콘은 직접 그린 단순 선 그림)
+const TYPES = {
+  env: { label: '온도 · 습도', color: '--orange',
+    icon: '<path d="M10 13.5V4a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0Z"/><path d="M12 10v6"/>' },
+  co2: { label: 'CO₂', color: '--teal',
+    icon: '<path d="M7 17h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 10a3.5 3.5 0 0 0 1 7Z"/>' },
+  occupancy: { label: '재실 인원', color: '--indigo',
+    icon: '<circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.3"/><path d="M15.5 14.2A4.5 4.5 0 0 1 21 18.5"/>' },
+  door: { label: '출입문', color: '--purple',
+    icon: '<path d="M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21"/><path d="M4 21h16"/><circle cx="14.5" cy="12" r="1"/>' },
+  power: { label: '전력', color: '--yellow',
+    icon: '<path d="M13 2 5 13.5h6L10 22l8-11.5h-6Z"/>' },
+  imu: { label: '낙상 감지 (IMU)', color: '--pink',
+    icon: '<path d="M3 12h4l2.5-6 4 12 2.5-6H21"/>' },
+  vent: { label: '환기장치', color: '--blue',
+    icon: '<circle cx="12" cy="12" r="1.6"/><path d="M12 10.4c0-3.4 1-6.4 3.4-6.4 2 0 2.6 2.4.6 4.2l-4 2.2M13.4 12.8c2.9 1.7 5 4 3.8 6.1-1 1.7-3.4 1-3.9-1.6l-.1-4.5M10.6 12.8c-2.9 1.7-6 2.4-7.2.3-1-1.7.8-3.5 3.3-2.6l3.9 2.3"/>' },
+};
 const TYPE_ORDER = ['env', 'co2', 'occupancy', 'power', 'door', 'vent', 'imu'];
-const ALERT_LABEL = { overheat: '과열', co2_high: 'CO₂ 높음', overload: '과부하', over_capacity: '정원 초과', door_open_long: '문 열림 지속', fall: '낙상' };
+const ALERT = {
+  overheat: { label: '과열', type: 'env' }, co2_high: { label: 'CO₂ 높음', type: 'co2' },
+  overload: { label: '전력 과부하', type: 'power' }, over_capacity: { label: '정원 초과', type: 'occupancy' },
+  door_open_long: { label: '문 열림 지속', type: 'door' }, fall: { label: '낙상 감지', type: 'imu' },
+};
 const WINDOW_MS = 5 * 60 * 1000;   // 그래프에 보여 주는 시간 (최근 5분)
 const SERIES_MAX = 400;
 
@@ -34,9 +54,19 @@ const SERIES_MAX = 400;
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
+  if (text !== undefined && text !== null) e.textContent = text;
   return e;
 }
+function iconEl(type, size) {
+  const t = TYPES[type] || TYPES.env;
+  const box = el('div', 'tv-icon');
+  box.style.background = `var(${t.color})`;
+  if (size) { box.style.width = box.style.height = `${size}px`; }
+  // 이 파일 안에 고정된 아이콘 문자열만 넣는다 (서버 데이터 아님)
+  box.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${t.icon}</svg>`;
+  return box;
+}
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const pad = (n) => String(n).padStart(2, '0');
 function hms(ms) {
   if (!ms) return '—';
@@ -45,11 +75,12 @@ function hms(ms) {
 }
 function ymd(ms) {
   const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
 }
 function ago(ms) {
   if (!ms) return '수신 없음';
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 3) return '방금';
   return s < 60 ? `${s}초 전` : `${Math.floor(s / 60)}분 ${s % 60}초 전`;
 }
 function maxAcc(data) {
@@ -74,6 +105,7 @@ function thresholdOf(type, d) {
 function overThreshold(type, d) {
   if (!d) return false;
   if (type === 'occupancy') return d.count > d.capacity;
+  if (type === 'door') return false;
   const thr = thresholdOf(type, d);
   const v = metricOf(type, d);
   return thr !== undefined && v !== null && v >= thr;
@@ -119,7 +151,7 @@ $('login-form').addEventListener('submit', async (e) => {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: $('login-user').value.trim(), password: $('login-pass').value }),
     });
-    if (res.status === 401) { $('login-error').textContent = '아이디 또는 비밀번호가 틀렸습니다'; return; }
+    if (res.status === 401) { $('login-error').textContent = '아이디 또는 비밀번호가 올바르지 않습니다.'; return; }
     if (!res.ok) { $('login-error').textContent = `로그인 실패 (${res.status})`; return; }
     const j = await res.json();
     S.token = j.access_token;
@@ -129,7 +161,7 @@ $('login-form').addEventListener('submit', async (e) => {
     $('login-pass').value = '';
     boot();
   } catch (_) {
-    $('login-error').textContent = '서버에 연결할 수 없습니다';
+    $('login-error').textContent = '서버에 연결할 수 없습니다.';
   }
 });
 
@@ -156,8 +188,8 @@ async function boot() {
     $('student-chip').textContent = '학번 ' + S.info.student_id;
     $('who').textContent = `${S.info.username} · ${S.info.role}`;
     $('control-note').textContent = S.role === 'manager'
-      ? 'manager — 방 카드의 [켜기]/[끄기] 로 제어합니다. 버튼마다 Idempotency-Key 를 새로 만들어 보냅니다.'
-      : 'viewer 는 조회만 할 수 있습니다 — 제어 버튼이 없고, API 로 보내도 403 으로 거부됩니다.';
+      ? '환기장치 스위치로 켜고 끕니다. 누를 때마다 새 Idempotency-Key 를 붙여 보냅니다.'
+      : 'viewer 는 조회만 할 수 있습니다 — 제어 스위치가 없고, API 로 보내도 403 으로 거부됩니다.';
     S.roomsDirty = true;
     (await api('/latest')).forEach((d) => upsertDevice(d));
     const since = Date.now() - 6 * 3600 * 1000;
@@ -188,7 +220,7 @@ async function seedSeries() {
 function setLive(on) {
   const s = $('sse-state');
   s.className = 'live ' + (on ? 'on' : 'off');
-  s.textContent = on ? '실시간 연결됨 (SSE)' : '재연결 중…';
+  s.textContent = on ? '실시간' : '재연결 중';
 }
 
 function connectSSE() {
@@ -263,7 +295,7 @@ function onAlert(a) {
   if (S.alerts.length > 200) S.alerts.length = 200;
   S.freshAlerts.add(a.alert_id);
   S.alertsDirty = true;
-  toast(`경보 · ${ALERT_LABEL[a.type] || a.type} · ${a.device_id} (${a.room}) — ${a.message}`);
+  toast(`${(ALERT[a.type] || {}).label || a.type} · ${a.device_id} — ${a.message}`);
 }
 
 function onCommand(c) {
@@ -282,7 +314,7 @@ async function sendCommand(dev, action) {
   try {
     const r = await api(`/devices/${encodeURIComponent(dev.device_id)}/commands`,
       { method: 'POST', body: { action }, headers: { 'Idempotency-Key': key } });
-    toast(`${dev.device_id} ${action === 'on' ? '켜기' : '끄기'} → ${r.result} (state=${r.state})`);
+    toast(`${dev.device_id} ${action === 'on' ? '켜기' : '끄기'} — ${r.result} (state=${r.state})`);
   } catch (e) {
     if (e.status !== 401) toast(`명령 실패 (${e.status || ''}): ${e.message}`);
   } finally {
@@ -293,27 +325,42 @@ async function sendCommand(dev, action) {
 
 // ── 화면 그리기 ─────────────────────────────────────
 function buildDevice(dev) {
-  const row = el('div', 'dev');
-  const name = el('div', 'dev-name');
-  name.append(el('span', null, TYPE_LABEL[dev.type] || dev.type), el('span', 'mono', dev.device_id));
-  const value = el('div', 'dev-value');
-  const sub = el('div', 'dev-sub');
-  const right = el('div', 'dev-right');
-  const badge = el('span', 'badge');
-  right.append(badge);
-  let canvas = null;
-  if (dev.type !== 'door') { canvas = document.createElement('canvas'); right.append(canvas); }
-  row.append(name, value, sub, right);
-  const parts = { row, value, sub, badge, canvas };
-  if (dev.type === 'vent' && S.role === 'manager') {
-    const controls = el('div', 'controls');
-    const on = el('button', 'btn small on', '켜기');
-    const off = el('button', 'btn small off', '끄기');
-    on.addEventListener('click', () => sendCommand(dev, 'on'));
-    off.addEventListener('click', () => sendCommand(dev, 'off'));
-    controls.append(on, off);
-    row.append(controls);
-    Object.assign(parts, { on, off });
+  const t = TYPES[dev.type] || { label: dev.type };
+  const tile = el('article', 'tv');
+  const top = el('div', 'tv-top');
+  const status = el('span', 'status');
+  top.append(iconEl(dev.type), status);
+  const name = el('div', 'tv-name', t.label);
+  const id = el('div', 'tv-id mono', dev.device_id);
+  const value = el('div', 'tv-value');
+  const sub = el('div', 'tv-sub');
+  const time = el('div', 'tv-time');
+  tile.append(top, name, id, value);
+  const parts = { tile, status, value, sub, time };
+  if (dev.type === 'vent') {
+    const row = el('div', 'switch-row');
+    row.append(sub);
+    if (S.role === 'manager') {
+      const sw = el('button', 'switch');
+      sw.setAttribute('role', 'switch');
+      sw.setAttribute('aria-label', `${dev.device_id} 켜기/끄기`);
+      sw.addEventListener('click', () => {
+        const on = dev.latest && dev.latest.data.state === 'on';
+        sendCommand(dev, on ? 'off' : 'on');
+      });
+      row.append(sw);
+      parts.sw = sw;
+    } else {
+      row.append(el('span', 'readonly', '보기 전용'));
+    }
+    tile.append(row, time);
+  } else {
+    tile.append(sub, time);
+  }
+  if (dev.type !== 'door') {
+    const canvas = document.createElement('canvas');
+    tile.append(canvas);
+    parts.canvas = canvas;
   }
   dev.el = parts;
 }
@@ -331,17 +378,22 @@ function renderRooms() {
       (TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type)) || a.device_id.localeCompare(b.device_id));
     const card = el('section', 'room');
     const head = el('div', 'room-head');
+    const title = el('div', 'room-title');
+    title.append(el('h3', null, room), el('span', 'room-meta', `기기 ${devs.length}대`));
     const cap = devs.find((d) => d.type === 'occupancy' && d.latest);
-    head.append(el('h3', null, room), el('span', 'muted small', cap ? `정원 ${cap.latest.data.capacity}명` : ''));
-    card.append(head);
+    head.append(title);
+    if (cap) head.append(el('span', 'pill', `정원 ${cap.latest.data.capacity}명`));
+    const grid = el('div', 'room-grid');
     for (const dev of devs) {
       if (!dev.el) buildDevice(dev);
-      card.append(dev.el.row);
+      grid.append(dev.el.tile);
       S.dirty.add(dev.device_id);
     }
+    card.append(head, grid);
     box.append(card);
   }
-  $('rooms-note').textContent = `${rooms.size}개 방 · 기기 ${S.devices.size}대`;
+  $('rooms-note').textContent = `${rooms.size}곳 · 기기 ${S.devices.size}대`;
+  $('hero-sub').textContent = `공간 ${rooms.size}곳의 기기 ${S.devices.size}대를 실시간으로 보고 있습니다.`;
 }
 
 function valueText(dev) {
@@ -349,13 +401,13 @@ function valueText(dev) {
   if (!L) return ['—', '', '아직 측정값 없음'];
   switch (dev.type) {
     case 'env': return [L.temperature, '°C', `습도 ${L.humidity}%`];
-    case 'co2': return [L.co2, 'ppm', ''];
-    case 'occupancy': return [`${L.count} / ${L.capacity}`, '명', ''];
+    case 'co2': return [L.co2, 'ppm', '경보 기준 2,500ppm'];
+    case 'occupancy': return [L.count, `/ ${L.capacity}명`, L.count > L.capacity ? '정원 초과' : `여유 ${L.capacity - L.count}명`];
     case 'power': return [L.power, 'W', `누적 ${L.energy} Wh`];
     case 'door': return [L.state === 'open' ? '열림' : '닫힘', '',
-      L.state === 'open' && dev.open_since ? `열린 지 ${Math.round((Date.now() - dev.open_since) / 1000)}초` : ''];
-    case 'vent': return [L.state === 'on' ? '켜짐' : '꺼짐', '', `${L.power} W · 마지막 명령 ${L.last_cmd || '—'}`];
-    case 'imu': return [maxAcc(L).toFixed(2), 'g', `${L.hz}Hz · ${L.samples.length}샘플/메시지 · 기준 2.5g`];
+      L.state === 'open' && dev.open_since ? `${Math.round((Date.now() - dev.open_since) / 1000)}초째 열려 있음` : '경보 기준 120초'];
+    case 'vent': return [L.state === 'on' ? '켜짐' : '꺼짐', '', `${L.power} W`];
+    case 'imu': return [maxAcc(L).toFixed(2), 'g', `${L.hz}Hz · 경보 기준 2.5g`];
     default: return [JSON.stringify(L), '', ''];
   }
 }
@@ -366,17 +418,17 @@ function renderDevice(dev) {
   const [v, unit, extra] = valueText(dev);
   p.value.textContent = String(v);
   if (unit) p.value.append(el('span', 'unit', unit));
-  p.value.className = 'dev-value' + (dev.type === 'vent' && dev.latest && dev.latest.data.state === 'on' ? ' state-on' : '')
-    + (dev.type === 'door' && dev.latest && dev.latest.data.state === 'open' ? ' state-open' : '');
-  const seq = dev.latest ? `seq ${dev.latest.seq} · ` : '';
-  p.sub.textContent = [extra, `${seq}${hms(dev.last_seen)} (${ago(dev.last_seen)})`].filter(Boolean).join(' · ');
-  p.badge.className = 'badge ' + dev.status;
-  p.badge.textContent = dev.status;
-  p.row.classList.toggle('in-alert', overThreshold(dev.type, dev.latest && dev.latest.data));
-  if (p.on) {
+  p.sub.textContent = extra;
+  p.time.textContent = dev.latest ? `${hms(dev.last_seen)} · ${ago(dev.last_seen)} · seq ${dev.latest.seq}` : ago(dev.last_seen);
+  p.status.className = 'status ' + dev.status;
+  p.status.textContent = dev.status;
+  p.tile.className = 'tv' + (overThreshold(dev.type, dev.latest && dev.latest.data) ? ' alerting' : '')
+    + (dev.status !== 'online' ? ` is-${dev.status}` : '');
+  if (p.sw) {
     const busy = S.busy.has(dev.device_id);
-    p.on.disabled = p.off.disabled = busy;
-    p.on.textContent = busy ? '처리 중…' : '켜기';
+    p.sw.setAttribute('aria-checked', String(!!(dev.latest && dev.latest.data.state === 'on')));
+    p.sw.disabled = busy;
+    p.sw.classList.toggle('busy', busy);
   }
   if (p.canvas) drawSpark(p.canvas, dev);
 }
@@ -384,8 +436,8 @@ function renderDevice(dev) {
 function drawSpark(canvas, dev) {
   const pts = S.series.get(dev.device_id) || [];
   const dpr = window.devicePixelRatio || 1;
-  const w = canvas.clientWidth || 150;
-  const h = canvas.clientHeight || 34;
+  const w = canvas.clientWidth || 180;
+  const h = canvas.clientHeight || 40;
   if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -398,39 +450,66 @@ function drawSpark(canvas, dev) {
   const thr = thresholdOf(dev.type, dev.latest && dev.latest.data);
   if (thr !== undefined && thr <= hi * 1.25 && thr >= lo) hi = Math.max(hi, thr);
   if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
-  const x = (t) => ((t - (now - WINDOW_MS)) / WINDOW_MS) * (w - 2) + 1;
-  const y = (v) => h - 3 - ((v - lo) / (hi - lo)) * (h - 6);
-  if (thr !== undefined && thr >= lo && thr <= hi) {              // 경보 기준선 (점선)
-    ctx.strokeStyle = 'rgba(194,65,12,.55)';
-    ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(0, y(thr)); ctx.lineTo(w, y(thr)); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  ctx.strokeStyle = dev.status === 'online' ? '#2f6fed' : '#9aa3b5';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
+  // 시간축: 최근 5분. 데이터가 5분보다 짧으면 있는 만큼을 폭 전체에 펼친다 (앞쪽이 비어 보이지 않게)
+  const t0 = Math.max(now - WINDOW_MS, vis[0].t);
+  const span = Math.max(now - t0, 10_000);
+  const x = (t) => ((t - t0) / span) * (w - 6) + 1;
+  const y = (v) => h - 3 - ((v - lo) / (hi - lo)) * (h - 8);
+  const color = dev.status === 'online' ? cssVar((TYPES[dev.type] || TYPES.vent).color) : cssVar('--faint');
+  const step = dev.type === 'vent';                                  // on/off 는 계단 모양
+  const path = new Path2D();
   vis.forEach((p, i) => {
-    const step = dev.type === 'vent';                              // on/off 는 계단 모양
-    if (i === 0) ctx.moveTo(x(p.t), y(p.v));
+    if (i === 0) path.moveTo(x(p.t), y(p.v));
     else {
-      if (step) ctx.lineTo(x(p.t), y(vis[i - 1].v));
-      ctx.lineTo(x(p.t), y(p.v));
+      if (step) path.lineTo(x(p.t), y(vis[i - 1].v));
+      path.lineTo(x(p.t), y(p.v));
     }
   });
-  ctx.stroke();
+  const area = new Path2D(path);                                      // 선 아래 옅은 채움
+  area.lineTo(x(vis[vis.length - 1].t), h);
+  area.lineTo(x(vis[0].t), h);
+  area.closePath();
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, color + '55');
+  grad.addColorStop(1, color + '00');
+  ctx.fillStyle = grad;
+  ctx.fill(area);
+  if (thr !== undefined && thr >= lo && thr <= hi) {                  // 경보 기준선 (점선)
+    ctx.strokeStyle = cssVar('--red');
+    ctx.globalAlpha = 0.55;
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, y(thr)); ctx.lineTo(w, y(thr)); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.stroke(path);
+  const last = vis[vis.length - 1];                                    // 마지막 값 점
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.arc(x(last.t), y(last.v), 2.8, 0, Math.PI * 2); ctx.fill();
 }
 
 function renderAlerts() {
   const ol = $('alerts');
   ol.textContent = '';
-  if (!S.alerts.length) { ol.append(el('li', 'empty', '아직 경보가 없습니다')); return; }
+  if (!S.alerts.length) {
+    const li = el('li', 'empty');
+    li.append(el('span', 'ok', '✓'), el('span', null, '경보 없음 — 모든 값이 기준 안에 있습니다'));
+    ol.append(li);
+    return;
+  }
   for (const a of S.alerts.slice(0, 60)) {
-    const li = el('li', S.freshAlerts.has(a.alert_id) ? 'fresh' : '');
+    const meta = ALERT[a.type] || { label: a.type, type: 'env' };
+    const li = el('li', 'alert' + (S.freshAlerts.has(a.alert_id) ? ' fresh' : ''));
+    const body = el('div');
     const top = el('div', 'a-top');
-    top.append(el('span', 'a-time', hms(a.created_at)), el('span', 'a-type', `${ALERT_LABEL[a.type] || a.type} · ${a.type}`),
-      el('span', 'mono small', a.device_id), el('span', 'muted small', a.room || ''));
-    li.append(top, el('div', 'a-msg', a.message || ''),
-      el('div', 'muted small', `구간 시작 ${hms(a.started_at)} · ${a.alert_id}`));
+    top.append(el('span', 'a-title', meta.label), el('span', 'a-time', hms(a.created_at)));
+    body.append(top, el('div', 'a-msg', a.message || ''),
+      el('div', 'a-meta', `${a.device_id} · ${a.room || ''} · ${a.type} · 구간 시작 ${hms(a.started_at)}`));
+    li.append(iconEl(meta.type, 36), body);
     ol.append(li);
   }
   S.freshAlerts.clear();
@@ -439,13 +518,13 @@ function renderAlerts() {
 function renderCommands() {
   const ol = $('commands');
   ol.textContent = '';
-  if (!S.commands.length) { ol.append(el('li', 'empty', '아직 명령이 없습니다')); return; }
+  if (!S.commands.length) { ol.append(el('li', 'empty', '아직 보낸 명령이 없습니다')); return; }
   for (const c of S.commands.slice(0, 15)) {
-    const li = el('li');
-    const top = el('div');
-    top.append(el('span', 'mono', `${hms(c.requested_at)} `), el('span', null, `${c.device_id} ${c.action} → `),
-      el('span', `c-result ${c.result || ''}`, c.result || '처리 중'), el('span', 'muted', ` (state=${c.state ?? '—'})`));
-    li.append(top, el('div', 'muted small', `${c.cmd_id} · ${c.username || ''}`));
+    const li = el('li', 'cmd');
+    const left = el('div');
+    left.append(el('div', 'cmd-main', `${c.device_id} ${c.action === 'on' ? '켜기' : '끄기'} → state=${c.state ?? '—'}`),
+      el('div', 'cmd-meta', `${hms(c.requested_at)} · ${c.username || ''} · ${c.cmd_id}`));
+    li.append(left, el('span', `result ${c.result || ''}`, c.result || '처리 중'));
     ol.append(li);
   }
 }
@@ -453,10 +532,15 @@ function renderCommands() {
 function renderSummary() {
   const counts = { online: 0, stale: 0, offline: 0 };
   for (const d of S.devices.values()) counts[d.status] = (counts[d.status] || 0) + 1;
-  $('s-total').textContent = S.devices.size;
+  const total = S.devices.size;
+  $('s-total').textContent = total;
   $('s-online').textContent = counts.online;
   $('s-stale').textContent = counts.stale;
   $('s-offline').textContent = counts.offline;
+  const ratio = total ? counts.online / total : 0;
+  const bar = $('ring-bar');
+  bar.style.strokeDashoffset = String(163.4 * (1 - ratio));
+  bar.style.stroke = ratio === 1 ? 'var(--green)' : (counts.offline ? 'var(--red)' : 'var(--orange)');
   const tenMin = Date.now() - 10 * 60 * 1000;
   $('s-alerts').textContent = S.alerts.filter((a) => a.created_at >= tenMin).length;
   const cut = Date.now() - 60_000;
@@ -469,12 +553,11 @@ function renderTable() {
   tb.textContent = '';
   const devs = [...S.devices.values()].sort((a, b) => a.device_id.localeCompare(b.device_id));
   for (const d of devs) {
-    const tr = el('tr', d.status);
-    const badge = el('span', 'badge ' + d.status, d.status);
+    const tr = el('tr');
     const tdStatus = el('td');
-    tdStatus.append(badge);
-    tr.append(el('td', 'mono', d.device_id), el('td', null, d.type), el('td', null, d.room), tdStatus,
-      el('td', null, `${hms(d.last_seen)} (${ago(d.last_seen)})`), el('td', 'mono', d.latest ? d.latest.seq : '—'));
+    tdStatus.append(el('span', 'status ' + d.status, d.status));
+    tr.append(el('td', 'mono', d.device_id), el('td', null, (TYPES[d.type] || {}).label || d.type), el('td', null, d.room),
+      tdStatus, el('td', null, `${hms(d.last_seen)} · ${ago(d.last_seen)}`), el('td', 'num mono', d.latest ? d.latest.seq : '—'));
     tb.append(tr);
   }
 }

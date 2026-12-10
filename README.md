@@ -162,7 +162,8 @@ grading.json            채점용 계정 · api_port 8000
 mosquitto/              mosquitto.conf · acl (prefix inu/s1529, 최소 권한) · entrypoint.sh (passwd 생성)
 sensor-sim/             키트 그대로 (수정 없음)
 app/                    FastAPI 앱 — main.py 가 조립, 모듈별 설명은 docs/CODE_GUIDE.md
-docs/CODE_GUIDE.md      코드 설명서 (구간별 동작 · 면담 대비 질문과 답)
+docs/CODE_GUIDE.md      코드 설명서 (구간별 동작 · 고장별 동작 · 설계 이유)
+docs/CAPTURE_GUIDE.md   설계 문서 부록 캡처 8장을 찍는 순서와 명령
 AI_LOG.md               AI Coding Log
 ```
 

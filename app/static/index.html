@@ -3,79 +3,100 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>스마트 캠퍼스 IoT 대시보드</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%232f6fed'/%3E%3C/svg%3E">
+  <meta name="color-scheme" content="light dark">
+  <title>Smart Campus — 스마트 캠퍼스 IoT</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%235ac8fa'/%3E%3Cstop offset='1' stop-color='%230071e3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M9 18a7 7 0 0 1 14 0M12.5 18a3.5 3.5 0 0 1 7 0' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='21' r='1.8' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <!-- 로그인 화면 -->
+  <!-- 로그인 -->
   <main id="login-view" class="login" hidden>
     <form id="login-form" class="login-card" autocomplete="on">
-      <h1>스마트 캠퍼스 IoT</h1>
-      <p class="muted">센서 데이터 · 경보 · 환기장치 제어</p>
-      <label>아이디 <input id="login-user" name="username" autocomplete="username" required></label>
-      <label>비밀번호 <input id="login-pass" name="password" type="password" autocomplete="current-password" required></label>
-      <button type="submit" class="btn primary">로그인</button>
-      <p id="login-error" class="error" role="alert"></p>
+      <svg class="mark mark-lg" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="mka" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0071e3"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#mka)"/><path d="M9 18a7 7 0 0 1 14 0M12.5 18a3.5 3.5 0 0 1 7 0" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="21" r="1.8" fill="#fff"/></svg>
+      <h1>Smart Campus</h1>
+      <p class="login-sub">스마트 캠퍼스 IoT에 로그인하세요</p>
+      <div class="field-group">
+        <input id="login-user" name="username" autocomplete="username" placeholder="아이디" aria-label="아이디" required>
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-block">로그인</button>
+      <p id="login-error" class="login-error" role="alert"></p>
+      <p class="login-foot">센서 데이터 · 경보 · 환기장치 제어</p>
     </form>
   </main>
 
   <!-- 대시보드 -->
   <div id="app-view" hidden>
-    <header class="topbar">
-      <div class="brand">
-        <strong>스마트 캠퍼스 IoT</strong>
-        <span class="chip mono" id="prefix-chip" title="MQTT 토픽 prefix">inu/s????</span>
-        <span class="chip" id="student-chip">학번 —</span>
+    <nav class="nav">
+      <div class="nav-inner">
+        <div class="brand"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="mkb" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5ac8fa"/><stop offset="1" stop-color="#0071e3"/></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#mkb)"/><path d="M9 18a7 7 0 0 1 14 0M12.5 18a3.5 3.5 0 0 1 7 0" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="21" r="1.8" fill="#fff"/></svg><span>Smart Campus</span></div>
+        <div class="nav-right">
+          <span id="sse-state" class="live off" title="실시간 연결(SSE)">연결 중</span>
+          <span id="clock" class="clock"></span>
+          <span id="who" class="who"></span>
+          <button id="logout" class="btn btn-text">로그아웃</button>
+        </div>
       </div>
-      <div class="topbar-right">
-        <span id="sse-state" class="live off" title="실시간 연결(SSE) 상태">연결 중…</span>
-        <span id="clock" class="mono"></span>
-        <span id="who" class="chip"></span>
-        <button id="logout" class="btn small ghost">로그아웃</button>
-      </div>
-    </header>
+    </nav>
 
-    <section class="summary" aria-label="요약">
-      <div class="stat"><span class="stat-label">기기</span><span class="stat-value" id="s-total">0</span></div>
-      <div class="stat ok"><span class="stat-label">online</span><span class="stat-value" id="s-online">0</span></div>
-      <div class="stat warn"><span class="stat-label">stale</span><span class="stat-value" id="s-stale">0</span></div>
-      <div class="stat bad"><span class="stat-label">offline</span><span class="stat-value" id="s-offline">0</span></div>
-      <div class="stat alert"><span class="stat-label">최근 10분 경보</span><span class="stat-value" id="s-alerts">0</span></div>
-      <div class="stat"><span class="stat-label">실시간 수신</span><span class="stat-value" id="s-rate">0</span><span class="stat-unit">건/분</span></div>
-    </section>
+    <div class="page">
+      <header class="hero">
+        <p class="eyebrow"><span id="prefix-chip" class="mono">inu/s????</span><span class="dot-sep">·</span><span id="student-chip">학번 —</span></p>
+        <h1>캠퍼스 현황</h1>
+        <p id="hero-sub" class="hero-sub">센서 데이터를 불러오는 중…</p>
+      </header>
 
-    <main class="layout">
-      <section class="rooms-wrap">
-        <h2>방별 현황 <span class="muted small" id="rooms-note"></span></h2>
-        <div id="rooms" class="rooms"></div>
+      <section class="summary" aria-label="요약">
+        <div class="tile tile-ring">
+          <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+            <circle class="ring-track" cx="32" cy="32" r="26"/>
+            <circle id="ring-bar" class="ring-bar" cx="32" cy="32" r="26"/>
+          </svg>
+          <div><p class="tile-label">정상 기기 (online)</p><p class="tile-value"><span id="s-online">0</span><span class="tile-unit">/ <span id="s-total">0</span></span></p></div>
+        </div>
+        <div class="tile"><p class="tile-label"><i class="dot dot-stale"></i>stale</p><p class="tile-value" id="s-stale">0</p><p class="tile-note">30초 무소식</p></div>
+        <div class="tile"><p class="tile-label"><i class="dot dot-offline"></i>offline</p><p class="tile-value" id="s-offline">0</p><p class="tile-note">연결 끊김 (LWT)</p></div>
+        <div class="tile"><p class="tile-label"><i class="dot dot-alert"></i>최근 10분 경보</p><p class="tile-value" id="s-alerts">0</p><p class="tile-note">구간 하나에 경보 하나</p></div>
+        <div class="tile"><p class="tile-label"><i class="dot dot-live"></i>실시간 수신</p><p class="tile-value"><span id="s-rate">0</span><span class="tile-unit">건/분</span></p><p class="tile-note">SSE 스트림</p></div>
       </section>
 
-      <aside class="side">
-        <section class="panel">
-          <h2>경보 <span class="muted small">(구간 하나에 경보 하나)</span></h2>
-          <ol id="alerts" class="alerts"><li class="empty">아직 경보가 없습니다</li></ol>
+      <div class="layout">
+        <section class="rooms-wrap">
+          <div class="section-head"><h2>공간</h2><span id="rooms-note" class="section-note"></span></div>
+          <div id="rooms" class="rooms"></div>
         </section>
-        <section class="panel">
-          <h2>환기장치 명령 기록</h2>
-          <p id="control-note" class="muted small"></p>
-          <ol id="commands" class="commands"><li class="empty">아직 명령이 없습니다</li></ol>
+
+        <aside class="side">
+          <section class="card">
+            <div class="section-head"><h2>알림</h2><span class="section-note">구간당 1건</span></div>
+            <ol id="alerts" class="alerts"></ol>
+          </section>
+          <section class="card">
+            <div class="section-head"><h2>제어 기록</h2></div>
+            <p id="control-note" class="control-note"></p>
+            <ol id="commands" class="commands"></ol>
+          </section>
+        </aside>
+
+        <section class="card devices-card">
+          <div class="section-head"><h2>모든 기기</h2><span class="section-note">stale 30초(vent 90초, door 제외) · offline = 연결 끊김</span></div>
+          <div class="table-wrap">
+            <table class="devices">
+              <thead><tr><th>기기</th><th>종류</th><th>공간</th><th>상태</th><th>마지막 수신</th><th class="num">seq</th></tr></thead>
+              <tbody id="device-rows"></tbody>
+            </table>
+          </div>
         </section>
-      </aside>
+      </div>
 
-      <section class="panel devices-panel">
-        <h2>기기 상태 <span class="muted small">stale: 30초 무소식 (vent 90초, door 제외) · offline: LWT/연결 끊김</span></h2>
-        <table class="devices">
-          <thead><tr><th>기기</th><th>종류</th><th>방</th><th>상태</th><th>마지막 수신</th><th>seq</th></tr></thead>
-          <tbody id="device-rows"></tbody>
-        </table>
-      </section>
-    </main>
-
-    <footer class="foot muted small">
-      FastAPI · MQTT(Mosquitto) · SQLite · SSE — 화면과 API 는 같은 포트(origin)에서 제공 ·
-      <a href="/docs" target="_blank" rel="noopener">API 문서(/docs)</a>
-    </footer>
+      <footer class="foot">
+        <span>FastAPI · MQTT(Mosquitto) · SQLite · SSE</span>
+        <span class="dot-sep">·</span>
+        <span>화면과 API 는 같은 포트에서 제공</span>
+        <span class="dot-sep">·</span>
+        <a href="/docs" target="_blank" rel="noopener">API 문서</a>
+      </footer>
+    </div>
   </div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
