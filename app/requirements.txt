@@ -1,0 +1,16 @@
+# 앱 의존성 — 로컬에서 시험한 정확한 버전으로 고정 (재현성)
+fastapi==0.115.12
+starlette==0.46.2
+pydantic==2.11.7
+pydantic-core==2.33.2
+uvicorn==0.34.0
+paho-mqtt==2.1.0
+PyJWT==2.10.1
+# 위 패키지들이 끌어오는 것
+annotated-types==0.8.0
+anyio==4.16.0
+click==8.5.1
+h11==0.16.0
+idna==3.20
+typing-extensions==4.16.0
+typing-inspection==0.4.5

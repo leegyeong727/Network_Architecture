@@ -1,0 +1,43 @@
+# ─────────────────────────────────────────────────────────────
+#  센서 시뮬레이터 설정 — 학번 202302922
+#  sensor-sim 코드는 고치지 않고 이 파일만 바꾼다 (CONTRACT.md 0절).
+#  prefix 는 inu/s1529 (학번으로 정해지고 채점 때도 같다).
+#  방 이름·정원·이상치 시점은 채점 때 바뀌므로 앱 코드에 적지 않는다.
+# ─────────────────────────────────────────────────────────────
+student_id: "202302922"
+
+broker:
+  host: mosquitto              # compose 의 브로커 서비스 이름 (컨테이너 안에서 localhost 가 아님)
+  port: 1883
+  # 계정은 compose.yaml 의 환경 변수(BROKER_USERNAME / BROKER_PASSWORD)가 이 값보다 우선한다
+  username: null
+  password: null
+  tls: false
+  ca_file: null
+  keepalive: 30                # 조용히 끊기면 약 45초(keepalive×1.5) 뒤 브로커가 LWT 발행
+
+topic_prefix: auto             # ★ 그대로 둔다 → inu/s1529
+rooms: 3
+time_scale: 30
+sim_start: "09:00"
+
+# 기기 구성 — 최소 조건(env·co2·vent 각 1대 이상 + 다른 종류 1가지 이상, 합계 8대 이상)을 넘겨
+# 7가지 종류를 모두 쓴다. 합계 13대.
+sensors:
+  env: 3          # 방마다 온·습도 1대
+  co2: 2
+  occupancy: 2
+  door: 1
+  power: 2
+  imu: 1
+  vent: 2         # CO2 센서가 있는 방 2곳에 1대씩 배치된다
+
+intervals: {}
+qos: {}
+
+imu:
+  hz: 50
+  batch: 10
+
+control:
+  port: 9090

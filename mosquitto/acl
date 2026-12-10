@@ -1,0 +1,26 @@
+# ─────────────────────────────────────────────────────────────
+#  브로커 ACL — prefix inu/s1529 (학번 202302922)
+#  원칙: 최소 권한. 계정마다 꼭 필요한 토픽 · 방향(read/write)만 허용한다.
+#  그림에 없는 방향(예: 앱이 센서 토픽에 쓰기)은 브로커가 거부한다 → 로그에 Denied PUBLISH.
+#  브라우저는 브로커에 직접 붙지 않으므로 계정이 없다 (모든 요청은 FastAPI 앱을 거친다).
+# ─────────────────────────────────────────────────────────────
+
+# 시뮬레이터(기기들): 측정값 · 연결 상태 · ack 발행, 환기장치 명령 수신
+# (simctl cmd 는 기기 연결로 cmd 를 발행하므로 cmd 는 readwrite)
+user sim
+topic write     inu/s1529/+/+/+
+topic write     inu/s1529/+/+/+/status
+topic write     inu/s1529/+/vent/+/ack
+topic readwrite inu/s1529/+/vent/+/cmd
+
+# FastAPI 앱(bridge): 측정값 · 상태 · ack 만 읽고, 환기장치 명령만 쓴다.
+# 키트 예시(read inu/s1529/#)보다 좁혔다 — 앱은 cmd 토픽을 읽을 필요가 없다.
+user bridge
+topic read  inu/s1529/+/+/+
+topic read  inu/s1529/+/+/+/status
+topic read  inu/s1529/+/vent/+/ack
+topic write inu/s1529/+/vent/+/cmd
+
+# 채점기: 전부 읽기만 (grading.json 의 mqtt_grader 계정, CONTRACT.md 0절)
+user grader
+topic read  inu/s1529/#

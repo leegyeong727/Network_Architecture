@@ -1,0 +1,76 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  스마트 캠퍼스 IoT 서비스 — 제출본 compose (키트 compose.template.yaml 기반)
+#  학번 202302922 · 토픽 prefix inu/s1529
+#
+#  지키는 것 (CONTRACT.md 0절)
+#    - 서비스 이름 mosquitto · sim 고정 (채점기가 이 이름으로 찾는다)
+#    - 호스트에 공개하는 포트는 app 의 8000 하나뿐 (브로커 1883 · DB 는 공개하지 않음)
+#    - .env 가 없어도 `docker compose up -d --build` 한 번으로 뜬다 → 비밀값은 ${VAR:-기본값}
+#    - JWT 서명 키는 기본값을 적지 않는다 (비어 있으면 앱이 무작위로 만든다)
+#
+#  구간 요약
+#    sim ──MQTT 1883(계정 sim)──▶ mosquitto ◀──MQTT 1883(계정 bridge)── app ──HTTP 8000──▶ 브라우저
+#    app ── SQLite 파일 I/O ──▶ 볼륨 appdata (/data/campus.db)   ※ DB 는 앱 컨테이너 안의 임베디드 DB
+# ─────────────────────────────────────────────────────────────────────────────
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    # CRLF 로 체크아웃돼도 죽지 않게 \r 을 떼고 실행한다 (Windows + .gitattributes 누락 대비)
+    entrypoint: ["sh", "-c", "tr -d '\\r' < /mosquitto/config/entrypoint.sh > /tmp/entry.sh && exec sh /tmp/entry.sh"]
+    environment:
+      SIM_PW:    "${SIM_PW:-sim-dev-pass}"
+      BRIDGE_PW: "${BRIDGE_PW:-bridge-dev-pass}"
+      GRADER_PW: "${GRADER_PW:-grader-pass}"               # grading.json 의 mqtt_grader 와 같게
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl:/mosquitto/config/acl:ro
+      - ./mosquitto/entrypoint.sh:/mosquitto/config/entrypoint.sh:ro
+    networks: [internal]                                  # 호스트 포트 없음
+    restart: unless-stopped
+    logging:                                              # debug 로그(Denied PUBLISH 확인용)가 디스크를 채우지 않게
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  sim:
+    build: ./sensor-sim                                   # 키트의 sensor-sim 을 그대로 복사 (코드 수정 없음)
+    volumes:
+      - ./sim.yaml:/config/sim.yaml:ro
+    environment:
+      STUDENT_ID: "202302922"
+      BROKER_USERNAME: sim
+      BROKER_PASSWORD: "${SIM_PW:-sim-dev-pass}"
+    depends_on: [mosquitto]
+    networks: [internal]
+    restart: unless-stopped
+
+  app:                                                    # FastAPI 앱: 웹 화면 · REST · SSE · MQTT 브리지 · SQLite
+    build: ./app
+    ports: ["8000:8000"]                                  # 호스트에 여는 유일한 포트 (grading.json 의 api_port)
+    environment:
+      STUDENT_ID: "202302922"
+      TOPIC_PREFIX: "inu/s1529"                           # mosquitto/acl 의 prefix 와 같아야 한다
+      MQTT_HOST: mosquitto                                # 컨테이너 안에서 localhost 는 자기 자신 → 서비스 이름으로 찾는다
+      MQTT_PORT: "1883"
+      MQTT_USER: bridge
+      MQTT_PW:   "${BRIDGE_PW:-bridge-dev-pass}"
+      JWT_SECRET: "${JWT_SECRET:-}"                       # 비우면 앱이 시작할 때 무작위로 만든다
+      VIEWER_PW:  "${VIEWER_PW:-viewer-pass}"             # grading.json 의 accounts 와 같게
+      MANAGER_PW: "${MANAGER_PW:-manager-pass}"
+      DB_PATH: /data/campus.db
+      TZ: Asia/Seoul
+    volumes:
+      - appdata:/data
+    depends_on: [mosquitto]
+    networks: [internal]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+networks:
+  internal: {}
+volumes:
+  appdata: {}

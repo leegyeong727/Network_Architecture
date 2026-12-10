@@ -1,0 +1,6 @@
+# Windows 에서 clone 해도 .sh · 설정 파일이 CRLF 로 바뀌어 컨테이너 안에서 실패하지 않도록 LF 로 고정한다.
+# (첫 커밋 전에 두어야 한다)
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary

@@ -1,0 +1,26 @@
+# 비밀값 — 절대 커밋하지 않는다 (보안 감점 · CONTRACT.md 0절)
+.env
+
+# 채점기 산출물
+grade-report/
+.grader-override.yaml
+
+# 브로커 계정 파일 — entrypoint.sh 가 컨테이너 안에서 만들므로 저장소에 둘 필요가 없다
+mosquitto/passwd
+mosquitto/secure/passwd
+
+# 개발 중 로컬 DB · 가상환경 · 캐시
+*.db
+*.db-wal
+*.db-shm
+data/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# 편집기 · OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
