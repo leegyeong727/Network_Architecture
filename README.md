@@ -192,5 +192,3 @@ git commit -m "스마트 캠퍼스 IoT 서비스"
 git remote add origin https://github.com/<내 계정>/<저장소>.git
 git push -u origin main
 ```
-
-저장소가 private 이면 Settings → Collaborators 에서 교수님(h.kwangil@gmail.com)을 초대한다.
